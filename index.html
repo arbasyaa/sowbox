@@ -1,0 +1,1452 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Parfum Vending Machine — live preview</title>
+<style>
+  :root {
+    --ink: #0c0f14;
+    --panel: #12161d;
+    --panel-2: #1a1f28;
+    --panel-hover: #222a35;
+    --line: #262d38;
+    --line-strong: #36414f;
+    --text: #e8ecf2;
+    --muted: #cdd6e3;
+    --accent: #ff7a3d;
+    --accent-text: #ffd0b8;
+    --accent-deep: #c2431a;
+    --accent-deep-hover: #a83a15;
+    --on-accent: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--ink);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  .hud {
+    position: fixed;
+    left: 20px; top: 20px;
+    width: 258px;
+    padding: 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+  .hud h1 { margin: 0 0 2px; font-size: 14px; letter-spacing: -0.01em; }
+  .hud p { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+
+  .group { margin-bottom: 12px; }
+  .group:last-child { margin-bottom: 0; }
+  .group > span {
+    display: block; margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 11px; font-weight: 600;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  button.chip {
+    appearance: none;
+    padding: 7px 11px;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font: inherit; font-size: 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .1s;
+  }
+  button.chip:hover { background: var(--panel-hover); border-color: var(--line-strong); }
+  button.chip:active { transform: translateY(1px); }
+  button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.chip:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.chip[aria-pressed="true"] {
+    background: rgba(255, 122, 61, 0.18);
+    border-color: var(--accent);
+  }
+  button.chip.primary {
+    background: var(--accent-deep); border-color: var(--accent-deep);
+    color: var(--on-accent); font-weight: 700; font-size: 13px;
+  }
+  button.chip.primary:hover { background: var(--accent-deep-hover); border-color: var(--accent-deep-hover); }
+
+  .foot {
+    position: fixed; right: 20px; bottom: 16px;
+    color: var(--muted); font-size: 11px; text-align: right;
+  }
+  .foot kbd {
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 5px; padding: 1px 5px; font-size: 10.5px;
+  }
+
+  /* spec sheet panel */
+  .specs {
+    position: fixed;
+    right: 20px; top: 20px;
+    width: 316px;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+    padding: 14px 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+  .specs h2 {
+    margin: 0 0 10px;
+    font-size: 12px; font-weight: 600;
+    color: var(--muted);
+  }
+  .specs section { margin-bottom: 14px; }
+  .specs section:last-child { margin-bottom: 0; }
+  .specs h3 {
+    margin: 0 0 6px;
+    font-size: 11px; font-weight: 600;
+    color: var(--accent-text);
+  }
+  .specs dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 3px 10px;
+  }
+  .specs dt { color: var(--muted); font-size: 11px; }
+  .specs dd {
+    margin: 0;
+    color: var(--text); font-size: 11px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .specs::-webkit-scrollbar { width: 8px; }
+  .specs::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 4px; }
+
+  /* blueprint overlay */
+  .blueprint {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    overflow: auto;
+    padding: 20px;
+    background: var(--ink);
+  }
+  .blueprint[hidden] { display: none; }
+  .blueprint header {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .blueprint h2 {
+    margin: 0;
+    font-size: 15px; font-weight: 600;
+  }
+  .blueprint header span {
+    color: var(--muted); font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .bp-sheet {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px;
+    min-width: 1180px;
+  }
+  .bp-sheet svg { display: block; width: 100%; height: auto; }
+
+  /* mode tabs */
+  .tabs {
+    position: fixed;
+    bottom: 20px; left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    z-index: 20;
+  }
+  .tabs button {
+    appearance: none;
+    padding: 8px 18px;
+    background: transparent;
+    color: var(--muted);
+    border: 0;
+    border-radius: 9px;
+    font: inherit; font-size: 12px; font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, color .15s;
+  }
+  .tabs button:hover { color: var(--text); }
+  .tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .tabs button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .tabs button[aria-selected="true"] {
+    background: var(--accent-deep); color: var(--on-accent);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button.chip { transition: none; }
+    button.chip:active { transform: none; }
+    .tabs button { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<nav class="tabs" role="tablist" aria-label="Mode tampilan">
+  <button role="tab" id="tab-3d" aria-selected="true">3D</button>
+  <button role="tab" id="tab-blueprint" aria-selected="false">Cetak biru</button>
+</nav>
+
+<aside class="hud">
+  <h1>Parfum Vending Machine</h1>
+  <p>Model dari reel Instagram · drag untuk orbit</p>
+
+  <div class="group">
+    <span>Tampilan</span>
+    <div class="chips" id="views"></div>
+  </div>
+
+  <div class="group">
+    <span>Aksi</span>
+    <div class="chips">
+      <button class="chip primary" id="spray">Semprot parfum</button>
+      <button class="chip" id="toggle-led" aria-pressed="true">Lampu LED</button>
+      <button class="chip" id="toggle-labels" aria-pressed="true">Label</button>
+      <button class="chip" id="toggle-dims" aria-pressed="true">Ukuran</button>
+      <button class="chip" id="toggle-specs" aria-pressed="true">Spek</button>
+    </div>
+  </div>
+</aside>
+
+<aside class="specs" id="specs">
+  <h2>Spesifikasi (cm, ukuran nyata)</h2>
+  <div id="specs-body"></div>
+</aside>
+
+<section class="blueprint" id="blueprint" hidden>
+  <header>
+    <h2>Cetak biru — Parfum Vending Machine</h2>
+    <span id="bp-meta"></span>
+  </header>
+  <div class="bp-sheet" id="bp-sheets"></div>
+</section>
+
+<div class="foot">
+  <kbd>drag</kbd> orbit · <kbd>scroll</kbd> zoom · <kbd>klik tabung</kbd> semprot
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+
+/* ------------------------------------------------------------------ *
+ * Renderer / scene
+ * ------------------------------------------------------------------ */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090c11);
+scene.fog = new THREE.Fog(0x090c11, 8, 20);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(1.55, 1.95, 2.0);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.6, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 1.5;
+controls.maxDistance = 9;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+/* ------------------------------------------------------------------ *
+ * Lights
+ * ------------------------------------------------------------------ */
+scene.add(new THREE.HemisphereLight(0x8fb2ff, 0x14100c, 0.4));
+
+const key = new THREE.DirectionalLight(0xfff2e2, 2.1);
+key.position.set(3.0, 5.0, 3.4);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -3;
+key.shadow.camera.right = 3;
+key.shadow.camera.top = 4.5;
+key.shadow.camera.bottom = -0.5;
+key.shadow.bias = -0.0009;
+key.shadow.radius = 3;
+scene.add(key);
+
+const rim = new THREE.DirectionalLight(0x3f6dff, 1.1);
+rim.position.set(-3.2, 2.4, -3.0);
+scene.add(rim);
+
+const floorFill = new THREE.PointLight(0xff7a3d, 4, 5, 2);
+floorFill.position.set(0, 0.22, 1.3);
+scene.add(floorFill);
+
+/* ------------------------------------------------------------------ *
+ * Materials
+ * ------------------------------------------------------------------ */
+const matBody     = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.45, metalness: 0.5 });
+const matBodyDark = new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.55, metalness: 0.35 });
+const matFascia   = new THREE.MeshStandardMaterial({ color: 0x1a1f27, roughness: 0.38, metalness: 0.6 });
+const matPanel    = new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.3, metalness: 0.75 });
+const matChrome   = new THREE.MeshStandardMaterial({ color: 0xdbe1ea, roughness: 0.14, metalness: 1 });
+const matChromeDim = new THREE.MeshStandardMaterial({ color: 0x8f99a8, roughness: 0.32, metalness: 0.95 });
+const matAcrylic = new THREE.MeshPhysicalMaterial({
+  color: 0x04060a, roughness: 0.34, metalness: 0.15,
+  clearcoat: 0.45, clearcoatRoughness: 0.22, reflectivity: 0.6, envMapIntensity: 0.3,
+});
+const matGlass    = new THREE.MeshPhysicalMaterial({
+  color: 0xcfe4ff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.07,
+  side: THREE.DoubleSide, depthWrite: false,
+});
+const matBayBack  = new THREE.MeshStandardMaterial({
+  color: 0x161b22, roughness: 0.85, metalness: 0.1, emissive: 0x2a2118, emissiveIntensity: 1,
+});
+const matBayLight = new THREE.MeshStandardMaterial({
+  color: 0x0a0a0a, emissive: 0xfff2dc, emissiveIntensity: 1.4, roughness: 0.5,
+});
+const matLed      = new THREE.MeshStandardMaterial({
+  color: 0x061018, emissive: 0x7cc4ff, emissiveIntensity: 1.6, roughness: 0.4,
+});
+
+/* ------------------------------------------------------------------ *
+ * Dimensions (metres). Front face of the carcass is at z = F.
+ * ------------------------------------------------------------------ */
+const W = 0.90, H = 1.10, D = 0.62;
+const F = D / 2;
+
+const machine = new THREE.Group();
+const SCALE = 0.75;              // 3/4 of the original size
+machine.scale.setScalar(SCALE);
+// wall-hung, single nozzle row centred on neck height (~1.35 m): the row sits
+// at local y 0.20 -> world 1.35, so no bending or reaching
+machine.position.y = 1.20;
+scene.add(machine);
+
+const box = (w, h, d, mat, x, y, z) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+};
+
+/* --- carcass: rounded black acrylic -------------------------------- */
+const rbox = (w, h, d, mat, x, y, z, radius, seg = 6) => {
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, seg, radius), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+};
+
+machine.add(rbox(W, H, D, matAcrylic, 0, H / 2, 0, 0.06));
+machine.add(rbox(W + 0.05, 0.05, D + 0.05, matAcrylic, 0, 0.025, 0, 0.022));      // plinth
+machine.add(rbox(W + 0.03, 0.045, D + 0.03, matAcrylic, 0, H + 0.0225, 0, 0.02)); // top cap
+machine.add(rbox(W - 0.04, H - 0.1, 0.016, matAcrylic, 0, H / 2 + 0.02, F + 0.008, 0.007)); // front cover
+
+/* --- 1. upper shelf bay ------------------------------------------- */
+const bayY = 0.90, bayH = 0.30, bayW = W - 0.16;
+
+// recessed dark back plate + a warm strip light under the top bar
+machine.add(box(bayW, bayH, 0.02, matBayBack, 0, bayY, F + 0.018));
+const bayLight = box(bayW - 0.04, 0.012, 0.02, matBayLight, 0, bayY + bayH / 2 - 0.014, F + 0.034);
+bayLight.castShadow = false;
+machine.add(bayLight);
+
+// frame: four bars around the opening
+const frameMat = matChrome;
+const barT = 0.028;
+machine.add(box(bayW + barT * 2, barT, 0.05, frameMat, 0, bayY + bayH / 2 + barT / 2, F + 0.03));
+machine.add(box(bayW + barT * 2, barT, 0.05, frameMat, 0, bayY - bayH / 2 - barT / 2, F + 0.03));
+machine.add(box(barT, bayH + barT * 2, 0.05, frameMat, -bayW / 2 - barT / 2, bayY, F + 0.03));
+machine.add(box(barT, bayH + barT * 2, 0.05, frameMat,  bayW / 2 + barT / 2, bayY, F + 0.03));
+
+// glass pane in front of the opening
+const bayGlass = new THREE.Mesh(new THREE.PlaneGeometry(bayW, bayH), matGlass);
+bayGlass.position.set(0, bayY, F + 0.052);
+machine.add(bayGlass);
+
+// shelf
+machine.add(box(bayW, 0.012, 0.06, matPanel, 0, bayY - bayH / 2 + 0.02, F + 0.03));
+
+// bottles: four scents, one per dispenser
+const bottleSpecs = [
+  { x: -0.255, color: 0xffb347, tall: 0.20 },
+  { x: -0.085, color: 0xff7a3d, tall: 0.17 },
+  { x:  0.085, color: 0x4fc3f7, tall: 0.21 },
+  { x:  0.255, color: 0x9b6bff, tall: 0.18 },
+];
+const bottleNames = ['Amber Oud', 'Citrus Bloom', 'Blue Cedar', 'Violet Musk'];
+const bottles = [];
+
+for (const [i, spec] of bottleSpecs.entries()) {
+  const g = new THREE.Group();
+  g.userData.bottleIndex = i;
+  const liquid = new THREE.MeshStandardMaterial({
+    color: spec.color, roughness: 0.2, metalness: 0.1,
+    emissive: spec.color, emissiveIntensity: 0.18, transparent: true, opacity: 0.95,
+  });
+  const bodyH = spec.tall * 0.7;
+
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.044, bodyH, 24), liquid);
+  cyl.position.y = bodyH / 2;
+  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.04, spec.tall * 0.16, 24), liquid);
+  shoulder.position.y = bodyH + spec.tall * 0.08;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, spec.tall * 0.12, 16), matChrome);
+  neck.position.y = bodyH + spec.tall * 0.22;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.022, 20), matPanel);
+  cap.position.y = bodyH + spec.tall * 0.29;
+
+  for (const p of [cyl, shoulder, neck, cap]) { p.castShadow = true; g.add(p); }
+  g.position.set(spec.x, bayY - bayH / 2 + 0.026, F + 0.05);
+  machine.add(g);
+  bottles.push(g);
+}
+
+/* --- 2. touchscreen + payment cluster ------------------------------ */
+const screenY = 0.56;
+
+machine.add(box(0.44, 0.32, 0.022, matPanel, -0.18, screenY, F + 0.023));
+
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width = 880; screenCanvas.height = 560;
+const sctx = screenCanvas.getContext('2d');
+function paintScreen(activeIdx = 0) {
+  sctx.fillStyle = '#f2f6fd'; sctx.fillRect(0, 0, 880, 560);
+  sctx.fillStyle = '#0f141c';
+  sctx.font = '700 44px -apple-system, Helvetica, Arial'; sctx.fillText('PARFUM', 40, 74);
+  sctx.fillStyle = '#ff7a3d'; sctx.fillRect(40, 92, 110, 7);
+  sctx.font = '400 24px -apple-system, Helvetica, Arial'; sctx.fillStyle = '#6b7787';
+  sctx.fillText('Pilih aroma', 40, 140);
+
+  bottleSpecs.forEach((spec, i) => {
+    const y = 178 + i * 84;
+    const on = i === activeIdx;
+    sctx.fillStyle = on ? '#ffe6d6' : '#e9eef6';
+    sctx.beginPath(); sctx.roundRect(40, y, 800, 56, 12); sctx.fill();
+    sctx.fillStyle = '#' + spec.color.toString(16).padStart(6, '0');
+    sctx.beginPath(); sctx.arc(82, y + 28, 15, 0, Math.PI * 2); sctx.fill();
+    sctx.fillStyle = '#0f141c'; sctx.font = '500 25px -apple-system, Helvetica, Arial';
+    sctx.fillText(bottleNames[i], 118, y + 37);
+    sctx.fillStyle = on ? '#b8431c' : '#7b8797';
+    sctx.font = '500 23px -apple-system, Helvetica, Arial';
+    sctx.fillText('Rp 15.000', 700, y + 37);
+  });
+}
+paintScreen(0);
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+screenTex.colorSpace = THREE.SRGBColorSpace;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.26), new THREE.MeshBasicMaterial({ map: screenTex }));
+screen.position.set(-0.18, screenY, F + 0.036);
+machine.add(screen);
+
+// payment panel
+machine.add(box(0.26, 0.32, 0.022, matPanel, 0.28, screenY, F + 0.023));
+
+const payCanvas = document.createElement('canvas');
+payCanvas.width = 360; payCanvas.height = 180;
+const pctx = payCanvas.getContext('2d');
+pctx.fillStyle = '#08120e'; pctx.fillRect(0, 0, 360, 180);
+pctx.fillStyle = '#3ddc97'; pctx.font = '600 34px -apple-system, Helvetica, Arial';
+pctx.fillText('BAYAR', 24, 52);
+pctx.font = '400 26px -apple-system, Helvetica, Arial'; pctx.fillStyle = '#8ff0c4';
+pctx.fillText('QRIS · Kartu', 24, 100);
+for (let i = 0; i < 6; i++) {
+  pctx.fillStyle = i % 2 ? '#3ddc97' : '#134a35';
+  pctx.fillRect(24 + i * 26, 124, 18, 18);
+}
+const payTex = new THREE.CanvasTexture(payCanvas);
+payTex.colorSpace = THREE.SRGBColorSpace;
+const payScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.09), new THREE.MeshBasicMaterial({ map: payTex }));
+payScreen.position.set(0.28, screenY + 0.01, F + 0.036);
+machine.add(payScreen);
+
+const cardSlot = box(0.15, 0.022, 0.05, matChrome, 0.28, screenY + 0.105, F + 0.03);
+machine.add(cardSlot);
+machine.add(box(0.15, 0.03, 0.02, matBodyDark, 0.28, screenY + 0.105, F + 0.036));
+
+const scanner = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.05), new THREE.MeshBasicMaterial({ color: 0x2a0a12 }));
+scanner.position.set(0.28, screenY - 0.115, F + 0.036);
+machine.add(scanner);
+const scannerDot = new THREE.Mesh(new THREE.CircleGeometry(0.011, 16), new THREE.MeshBasicMaterial({ color: 0xff4d6d }));
+scannerDot.position.set(0.28, screenY - 0.115, F + 0.038);
+machine.add(scannerDot);
+
+/* --- 3. dispenser capsule row: 4 nozzles, one per scent ------------ */
+const tubeRows = [0.25];
+const tubeXs = [-0.27, -0.09, 0.09, 0.27];
+const tubeTargets = [];
+
+const matTubeGlass = new THREE.MeshPhysicalMaterial({
+  color: 0xdfeaff, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.22,
+  side: THREE.DoubleSide, depthWrite: false,
+});
+const matTubeCore = new THREE.MeshStandardMaterial({ color: 0x0d1116, roughness: 0.8, metalness: 0.2 });
+
+const CAP_R = 0.052, CAP_LEN = 0.13;
+
+for (const ty of tubeRows) {
+  for (const tx of tubeXs) {
+    const cx = tx;
+
+    // dark recess behind the capsule
+    machine.add(box(0.13, 0.26, 0.014, matBodyDark, cx, ty, F + 0.019));
+
+    // chrome rim: slightly larger capsule sitting proud of the face
+    const rim = new THREE.Mesh(new THREE.CapsuleGeometry(CAP_R + 0.012, CAP_LEN, 6, 24), matChromeDim);
+    rim.position.set(cx, ty, F + 0.03);
+    rim.scale.z = 0.3;
+    rim.castShadow = true;
+    machine.add(rim);
+
+    // dark core: makes the chrome read as a rim, not a solid pill
+    const core = new THREE.Mesh(new THREE.CapsuleGeometry(CAP_R - 0.004, CAP_LEN, 6, 24), matTubeCore);
+    core.position.set(cx, ty, F + 0.042);
+    core.scale.z = 0.35;
+    machine.add(core);
+
+    // nozzle tucked inside the core
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.016, 0.05, 16), matChrome);
+    nozzle.rotation.x = Math.PI / 2;
+    nozzle.position.set(cx, ty, F + 0.062);
+    machine.add(nozzle);
+
+    // glass capsule over everything
+    const glassCap = new THREE.Mesh(new THREE.CapsuleGeometry(CAP_R, CAP_LEN, 6, 24), matTubeGlass);
+    glassCap.position.set(cx, ty, F + 0.06);
+    glassCap.scale.z = 0.6;
+    machine.add(glassCap);
+
+    tubeTargets.push({ x: cx, y: ty, z: F + 0.11 });
+  }
+}
+
+/* --- 4. LED edge strips -------------------------------------------- */
+for (const sx of [-1, 1]) {
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.022, H * 0.84, 0.022), matLed);
+  strip.position.set(sx * (W / 2 - 0.012), H * 0.5, F + 0.02);
+  machine.add(strip);
+}
+
+/* --- 5. side vent + cable ------------------------------------------ */
+for (let i = 0; i < 7; i++) {
+  machine.add(box(0.006, 0.01, 0.34, matBodyDark, W / 2 + 0.002, 0.42 + i * 0.05, -0.05));
+}
+
+// wall-hung: the back of the carcass (local -D/2, scaled) is flush with the wall
+const WALL_Z = -(D / 2) * SCALE;
+
+const cableCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0.3, 0.15, -D / 2 + 0.02),
+  new THREE.Vector3(0.33, 0.1, -D / 2 - 0.012),
+  new THREE.Vector3(0.3, 0.07, -D / 2 - 0.02),
+]);
+machine.add(new THREE.Mesh(
+  new THREE.TubeGeometry(cableCurve, 40, 0.012, 10, false),
+  new THREE.MeshStandardMaterial({ color: 0x090b0e, roughness: 0.85 })
+));
+
+// two mounting plates bolted to the wall behind the carcass
+for (const my of [0.5, H - 0.35]) {
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.16, 0.012), matBodyDark);
+  plate.position.set(0, my, -D / 2 - 0.006);
+  machine.add(plate);
+}
+
+/* --- 6. room ------------------------------------------------------- */
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(9, 64),
+  new THREE.MeshStandardMaterial({ color: 0x101319, roughness: 0.6, metalness: 0.3 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const wall = new THREE.Mesh(
+  new THREE.PlaneGeometry(14, 8),
+  new THREE.MeshStandardMaterial({ color: 0x1c222b, roughness: 0.95, metalness: 0 })
+);
+wall.position.set(0, 3, WALL_Z - 0.004);
+wall.receiveShadow = true;
+scene.add(wall);
+
+/* ------------------------------------------------------------------ *
+ * Spray particles
+ * ------------------------------------------------------------------ */
+const SPRAY_COUNT = 420;
+const sprayGeo = new THREE.BufferGeometry();
+const sprayPos = new Float32Array(SPRAY_COUNT * 3);
+const sprayVel = new Float32Array(SPRAY_COUNT * 3);
+const sprayLife = new Float32Array(SPRAY_COUNT);
+for (let i = 0; i < SPRAY_COUNT; i++) sprayPos[i * 3 + 1] = -999;
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+
+const sprayMat = new THREE.PointsMaterial({
+  color: 0xcfe6ff, size: 0.016, transparent: true, opacity: 0.5,
+  depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+});
+const sprayPoints = new THREE.Points(sprayGeo, sprayMat);
+sprayPoints.frustumCulled = false; // particles start parked off-screen; don't let the stale bounding sphere cull them
+machine.add(sprayPoints);
+
+let sprayTimer = 0;
+
+function emitSpray(ox, oy, oz) {
+  for (let i = 0; i < SPRAY_COUNT; i++) {
+    const i3 = i * 3;
+    // stagger along the barrel so the plume starts as a stream, not a clump
+    const pre = Math.random() * 0.05;
+    sprayPos[i3] = ox + (Math.random() - 0.5) * 0.05;
+    sprayPos[i3 + 1] = oy + (Math.random() - 0.5) * 0.05;
+    sprayPos[i3 + 2] = oz + pre;
+    sprayVel[i3] = (Math.random() - 0.5) * 0.7;
+    sprayVel[i3 + 1] = (Math.random() - 0.5) * 0.5;
+    sprayVel[i3 + 2] = 0.6 + Math.random() * 1.3;
+    sprayLife[i] = 0.5 + Math.random() * 1.0;
+  }
+  sprayTimer = 1.4;
+  sprayMat.opacity = 0.5;
+}
+
+/* ------------------------------------------------------------------ *
+ * Labels
+ * ------------------------------------------------------------------ */
+const labelGroup = new THREE.Group();
+machine.add(labelGroup); // inherits the 3/4 scale so anchors stay in machine-local coords
+
+function makeLabel(text, spec, position) {
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  c.width = 640; c.height = 176;
+  ctx.fillStyle = 'rgba(10,13,18,0.9)';
+  ctx.beginPath(); ctx.roundRect(4, 4, 632, 168, 24); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,122,61,0.85)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(4, 4, 632, 168, 24); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#e8ecf2'; ctx.font = '600 46px -apple-system, Helvetica, Arial';
+  ctx.fillText(text, 320, 62);
+  ctx.fillStyle = '#ffb591'; ctx.font = '500 34px -apple-system, Helvetica, Arial';
+  ctx.fillText(spec, 320, 118);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sprite.scale.set(0.42, 0.115, 1);
+  sprite.position.copy(position);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+const labelSpecs = [
+  { text: 'Rak parfum',     spec: '55,5 × 22,5 cm · 4 botol',        anchor: [ 0.34, 0.98, 0.34], off: [0.34, 0.10, 0] },
+  { text: 'Layar sentuh',   spec: '28,5 × 19,5 cm · 13,6 inci',      anchor: [-0.36, 0.60, 0.34], off: [-0.36, 0.03, 0] },
+  { text: 'Panel bayar',    spec: '13,5 × 6,8 cm · QRIS/kartu',      anchor: [ 0.40, 0.62, 0.34], off: [0.32, -0.05, 0] },
+  { text: 'Tabung semprot', spec: 'Ø9,6 cm · pitch 13,5 cm',         anchor: [ 0.30, 0.25, 0.34], off: [0.34, -0.07, 0] },
+];
+
+const lineMat = new THREE.LineBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.55 });
+
+for (const spec of labelSpecs) {
+  const anchor = new THREE.Vector3(...spec.anchor);
+  const labelPos = anchor.clone().add(new THREE.Vector3(...spec.off));
+  labelGroup.add(makeLabel(spec.text, spec.spec, labelPos));
+
+  const line = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([anchor, labelPos]),
+    lineMat
+  );
+  line.renderOrder = 9;
+  labelGroup.add(line);
+
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), new THREE.MeshBasicMaterial({ color: 0xff7a3d }));
+  dot.position.copy(anchor);
+  labelGroup.add(dot);
+}
+
+/* ------------------------------------------------------------------ *
+ * Interaction
+ * ------------------------------------------------------------------ */
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  pointer.x = (e.clientX / innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+
+  const hits = raycaster.intersectObjects(machine.children, true);
+  if (!hits.length) return;
+
+  // walk up to a tagged ancestor: bottle or tube
+  let node = hits[0].object;
+  while (node && node !== machine) {
+    if (node.userData.bottleIndex !== undefined) {
+      const i = node.userData.bottleIndex;
+      paintScreen(i);
+      screenTex.needsUpdate = true;
+      const t = tubeTargets[i % tubeTargets.length];
+      emitSpray(t.x, t.y, t.z);
+      return;
+    }
+    node = node.parent;
+  }
+
+  // otherwise: nearest tube to the hit point
+  const p = hits[0].point;
+  let best = tubeTargets[0], bestD = Infinity;
+  for (const t of tubeTargets) {
+    const d = (t.x - p.x) ** 2 + (t.y - p.y) ** 2;
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  emitSpray(best.x, best.y, best.z);
+});
+
+/* view presets */
+const views = {
+  'Depan':   { pos: [0, 1.62, 2.6],  target: [0, 1.6, 0] },
+  '3/4':     { pos: [1.55, 1.95, 2.0], target: [0, 1.6, 0] },
+  'Samping': { pos: [2.7, 1.72, 0.5], target: [0, 1.6, 0] },
+  'Detail':  { pos: [0.3, 1.5, 1.25], target: [0, 1.35, 0] },
+};
+const viewHost = document.getElementById('views');
+let activeView = '3/4';
+for (const name of Object.keys(views)) {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.textContent = name;
+  b.setAttribute('aria-pressed', String(name === activeView));
+  b.addEventListener('click', () => {
+    activeView = name;
+    const v = views[name];
+    camera.position.set(...v.pos);
+    controls.target.set(...v.target);
+    controls.update();
+    for (const el of viewHost.children) el.setAttribute('aria-pressed', String(el.textContent === name));
+  });
+  viewHost.appendChild(b);
+}
+
+// deep link a view: index-compact.html#Samping · #blueprint opens the blueprint
+const hashView = decodeURIComponent(location.hash.slice(1));
+if (views[hashView]) {
+  camera.position.set(...views[hashView].pos);
+  controls.target.set(...views[hashView].target);
+  controls.update();
+}
+if (hashView === 'blueprint') {
+  document.getElementById('blueprint').hidden = false;
+  document.getElementById('tab-blueprint').setAttribute('aria-selected', 'true');
+  document.getElementById('tab-3d').setAttribute('aria-selected', 'false');
+}
+
+document.getElementById('spray').addEventListener('click', () => {
+  emitSpray(demoTube.x, demoTube.y, demoTube.z);
+});
+
+// shareable demo link: index.html#spray (loops so a screenshot always catches it)
+const demoTube = tubeTargets[1];
+if (location.hash === '#spray') {
+  const loop = () => emitSpray(demoTube.x, demoTube.y, demoTube.z);
+  setTimeout(loop, 400);
+  setInterval(loop, 1400);
+}
+
+const ledBtn = document.getElementById('toggle-led');
+let ledOn = true;
+ledBtn.addEventListener('click', () => {
+  ledOn = !ledOn;
+  ledBtn.setAttribute('aria-pressed', String(ledOn));
+  matLed.emissiveIntensity = ledOn ? 1.6 : 0;
+  matBayLight.emissiveIntensity = ledOn ? 1.4 : 0;
+  matBayBack.emissiveIntensity = ledOn ? 1 : 0;
+  floorFill.intensity = ledOn ? 4 : 0.8;
+});
+
+const labelBtn = document.getElementById('toggle-labels');
+labelBtn.addEventListener('click', () => {
+  labelGroup.visible = !labelGroup.visible;
+  labelBtn.setAttribute('aria-pressed', String(labelGroup.visible));
+});
+/* ------------------------------------------------------------------ *
+ * Dimension annotations — real size in cm, in world space (not scaled)
+ * ------------------------------------------------------------------ */
+const dimGroup = new THREE.Group();
+scene.add(dimGroup);
+
+const dimMat = new THREE.LineBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.8 });
+
+const halfW = (W * SCALE) / 2;   // 0.3375
+const halfD = (D * SCALE) / 2;   // 0.2325
+const yBot = machine.position.y;
+const yTop = yBot + H * SCALE;
+const yNoz = yBot + 0.25 * SCALE;
+const cm = (v) => (v * 100).toFixed(1).replace('.', ',');
+
+/* one source of truth: every number below is derived from the model constants,
+ * so the on-screen spec panel cannot drift from the geometry */
+const SPECS = [
+  { title: 'Kotak (carcass)', rows: [
+    ['Lebar', cm(W * SCALE) + ' cm'],
+    ['Tinggi', cm(H * SCALE) + ' cm'],
+    ['Tebal', cm(D * SCALE) + ' cm'],
+    ['Plinth', cm((W + 0.05) * SCALE) + ' × ' + cm(0.05 * SCALE) + ' × ' + cm((D + 0.05) * SCALE)],
+    ['Top cap', cm((W + 0.03) * SCALE) + ' × ' + cm(0.045 * SCALE) + ' × ' + cm((D + 0.03) * SCALE)],
+  ] },
+  { title: 'Posisi dari lantai', rows: [
+    ['Bawah box', cm(yBot) + ' cm'],
+    ['Baris nozzle', cm(yNoz) + ' cm'],
+    ['Layar sentuh', cm(yBot + 0.56 * SCALE) + ' cm'],
+    ['Rak parfum', cm(yBot + 0.90 * SCALE) + ' cm'],
+    ['Atas box', cm(yTop) + ' cm'],
+  ] },
+  { title: 'Depan', rows: [
+    ['Kaca rak', cm((W - 0.16) * SCALE) + ' × ' + cm(0.30 * SCALE)],
+    ['Layar sentuh', cm(0.38 * SCALE) + ' × ' + cm(0.26 * SCALE) + ' · ' + (Math.hypot(0.38 * SCALE, 0.26 * SCALE) / 0.0254).toFixed(1) + ' inci'],
+    ['Panel bayar', cm(0.26 * SCALE) + ' × ' + cm(0.32 * SCALE)],
+    ['Layar bayar', cm(0.18 * SCALE) + ' × ' + cm(0.09 * SCALE)],
+    ['Slot kartu', cm(0.15 * SCALE) + ' × ' + cm(0.022 * SCALE)],
+    ['Scanner', cm(0.12 * SCALE) + ' × ' + cm(0.05 * SCALE)],
+  ] },
+  { title: 'Lampu LED', rows: [
+    ['Panjang', cm(H * 0.84 * SCALE) + ' cm'],
+    ['Lebar', cm(0.022 * SCALE) + ' cm'],
+    ['Jumlah', '2 strip (kiri + kanan)'],
+    ['Lampu rak', cm((W - 0.2) * SCALE) + ' × ' + cm(0.012 * SCALE)],
+  ] },
+  { title: 'Nozzle', rows: [
+    ['Ø ujung', cm(0.011 * 2 * SCALE) + ' cm'],
+    ['Ø pangkal', cm(0.016 * 2 * SCALE) + ' cm'],
+    ['Panjang', cm(0.05 * SCALE) + ' cm'],
+  ] },
+  { title: 'Tabung semprot', rows: [
+    ['Kapsul kaca', 'Ø' + cm(0.052 * 2 * SCALE) + ' × ' + cm(0.13 * SCALE) + ' cm'],
+    ['Rim chrome', 'Ø' + cm(0.064 * 2 * SCALE) + ' cm'],
+    ['Core gelap', 'Ø' + cm(0.048 * 2 * SCALE) + ' cm'],
+    ['Pitch', cm(0.18 * SCALE) + ' cm'],
+    ['Jumlah', '4 (1 baris × 4)'],
+  ] },
+  { title: 'Botol parfum', rows: [
+    ['Tinggi', cm(0.17 * SCALE) + '–' + cm(0.21 * SCALE) + ' cm'],
+    ['Diameter', 'Ø' + cm(0.044 * 2 * SCALE) + ' cm'],
+    ['Jumlah', '4 aroma'],
+  ] },
+];
+
+function renderSpecs() {
+  const host = document.getElementById('specs-body');
+  for (const section of SPECS) {
+    const el = document.createElement('section');
+    const h = document.createElement('h3');
+    h.textContent = section.title;
+    el.appendChild(h);
+    const dl = document.createElement('dl');
+    for (const [k, v] of section.rows) {
+      const dt = document.createElement('dt'); dt.textContent = k;
+      const dd = document.createElement('dd'); dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    el.appendChild(dl);
+    host.appendChild(el);
+  }
+}
+renderSpecs();
+
+/* ------------------------------------------------------------------ *
+ * Blueprint — one A3 sheet, ISO-style, generated from model constants
+ * ------------------------------------------------------------------ */
+const BP = {
+  w: W * SCALE * 100, h: H * SCALE * 100, d: D * SCALE * 100,
+  plinthW: (W + 0.05) * SCALE * 100, plinthH: 0.05 * SCALE * 100,
+  capW: (W + 0.03) * SCALE * 100, capH: 0.045 * SCALE * 100,
+  bayW: (W - 0.16) * SCALE * 100, bayH: 0.30 * SCALE * 100, bayCY: 0.90 * SCALE * 100,
+  screenW: 0.38 * SCALE * 100, screenH: 0.26 * SCALE * 100,
+  screenCY: 0.56 * SCALE * 100, screenCX: -0.18 * SCALE * 100,
+  payW: 0.26 * SCALE * 100, payH: 0.32 * SCALE * 100, payCX: 0.28 * SCALE * 100,
+  payScrW: 0.18 * SCALE * 100, payScrH: 0.09 * SCALE * 100,
+  slotW: 0.15 * SCALE * 100, slotH: 0.022 * SCALE * 100,
+  scanW: 0.12 * SCALE * 100, scanH: 0.05 * SCALE * 100,
+  tubeR: 0.052 * SCALE * 100, tubeLen: 0.13 * SCALE * 100, tubeCY: 0.25 * SCALE * 100,
+  rimR: 0.064 * SCALE * 100, coreR: 0.048 * SCALE * 100,
+  tubeXs: [-0.27, -0.09, 0.09, 0.27].map(v => v * SCALE * 100),
+  bottleR: 0.044 * SCALE * 100, bottleXs: [-0.255, -0.085, 0.085, 0.255].map(v => v * SCALE * 100),
+  bottleTall: [0.20, 0.17, 0.21, 0.18].map(v => v * SCALE * 100),
+  ledW: 0.022 * SCALE * 100, ledH: H * 0.84 * SCALE * 100,
+  shelfLedW: (W - 0.2) * SCALE * 100, shelfLedH: 0.012 * SCALE * 100,
+  nozTipD: 0.011 * 2 * SCALE * 100, nozBaseD: 0.016 * 2 * SCALE * 100,
+  nozLen: 0.05 * SCALE * 100,
+  yBot: machine.position.y * 100,                       // 120 cm
+};
+const n1 = (v) => v.toFixed(1).replace('.', ',');
+
+/* sheet geometry (A3 landscape, mm) */
+const SH = { w: 420, h: 297 };
+const FR = { x: 20, y: 10, w: 390, h: 277 };            // drawing frame inside margins
+
+/* line styles — ISO 128 */
+const LS = {
+  visible:   'stroke="#e6edf7" stroke-width="0.5" fill="none"',
+  hidden:    'stroke="#8fa3bd" stroke-width="0.35" fill="none" stroke-dasharray="3 1.6"',
+  center:    'stroke="#5f7fa8" stroke-width="0.25" fill="none" stroke-dasharray="8 2 1.5 2"',
+  dim:       'stroke="#7fd4ff" stroke-width="0.25" fill="none"',
+  hatch:     'stroke="#5f7fa8" stroke-width="0.2" fill="none"',
+  thin:      'stroke="#8fa3bd" stroke-width="0.3" fill="none"',
+  accent:    'stroke="#ff7a3d" stroke-width="0.5" fill="none"',
+};
+const FONT = 'font-family="-apple-system, Helvetica, Arial" fill="#cfeaff"';
+const FS = 2.6;   // base annotation font size, mm
+
+function txt(x, y, s, o = {}) {
+  const size = o.size ?? FS;
+  const anchor = o.anchor ?? 'middle';
+  const weight = o.weight ?? 400;
+  const fill = o.fill ?? '#cfeaff';
+  return `<text x="${x}" y="${y}" font-family="-apple-system, Helvetica, Arial" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${fill}">${s}</text>`;
+}
+
+/* horizontal dimension with extension lines + arrows */
+function dimH(x1, x2, y, label, from) {
+  const a = Math.min(x1, x2), b = Math.max(x1, x2);
+  const ar = 1.6;
+  let s = `<g ${LS.dim}>`;
+  s += `<line x1="${x1}" y1="${from}" x2="${x1}" y2="${y + (y > from ? 2 : -2)}"/>`;
+  s += `<line x1="${x2}" y1="${from}" x2="${x2}" y2="${y + (y > from ? 2 : -2)}"/>`;
+  s += `<line x1="${a}" y1="${y}" x2="${b}" y2="${y}"/>`;
+  s += `<path d="M ${a} ${y} l ${ar} ${-ar * 0.5} l 0 ${ar} Z" fill="#7fd4ff" stroke="none"/>`;
+  s += `<path d="M ${b} ${y} l ${-ar} ${-ar * 0.5} l 0 ${ar} Z" fill="#7fd4ff" stroke="none"/>`;
+  s += `</g>`;
+  s += txt((a + b) / 2, y - 1.4, label);
+  return s;
+}
+
+function dimV(x, y1, y2, label, from) {
+  const a = Math.min(y1, y2), b = Math.max(y1, y2);
+  const ar = 1.6;
+  let s = `<g ${LS.dim}>`;
+  s += `<line x1="${from}" y1="${y1}" x2="${x + (x > from ? 2 : -2)}" y2="${y1}"/>`;
+  s += `<line x1="${from}" y1="${y2}" x2="${x + (x > from ? 2 : -2)}" y2="${y2}"/>`;
+  s += `<line x1="${x}" y1="${a}" x2="${x}" y2="${b}"/>`;
+  s += `<path d="M ${x} ${a} l ${-ar * 0.5} ${ar} l ${ar} 0 Z" fill="#7fd4ff" stroke="none"/>`;
+  s += `<path d="M ${x} ${b} l ${-ar * 0.5} ${-ar} l ${ar} 0 Z" fill="#7fd4ff" stroke="none"/>`;
+  s += `</g>`;
+  s += `<g transform="translate(${x - 1.6},${(a + b) / 2}) rotate(-90)">${txt(0, 0, label)}</g>`;
+  return s;
+}
+
+/* leader with dot + elbow */
+function leader(px, py, ex, ey, label, anchor = 'start') {
+  let s = `<g ${LS.dim}><circle cx="${px}" cy="${py}" r="0.5" fill="#7fd4ff"/><polyline points="${px},${py} ${ex},${ey} ${ex + (anchor === 'start' ? 12 : -12)},${ey}"/></g>`;
+  s += txt(ex + (anchor === 'start' ? 1.2 : -1.2), ey - 1.1, label, { anchor });
+  return s;
+}
+
+/* balloon (part number) */
+function balloon(n, x, y, px, py) {
+  let s = `<g ${LS.dim}><line x1="${px}" y1="${py}" x2="${x}" y2="${y}"/><circle cx="${px}" cy="${py}" r="0.5" fill="#7fd4ff"/></g>`;
+  s += `<circle cx="${x}" cy="${y}" r="3.1" fill="#0f1420" stroke="#7fd4ff" stroke-width="0.3"/>`;
+  s += txt(x, y + 1.1, String(n), { size: 3.2, weight: 600 });
+  return s;
+}
+
+const Y = (vLocal) => BP.h - vLocal * SCALE * 100;   // local metres -> y (top-down)
+const X = (vLocal) => vLocal * SCALE * 100;
+
+/* ================================================================== *
+ * VIEW 1 — front elevation (scale 1:1, origin at view frame)
+ * ================================================================== */
+function viewFront() {
+  let b = '';
+  const hw = BP.w / 2;
+
+  // carcass, plinth, top cap
+  b += `<rect x="${-hw}" y="0" width="${BP.w}" height="${BP.h}" rx="4.5" ${LS.visible}/>`;
+  b += `<rect x="${-BP.plinthW / 2}" y="${Y(0.07)}" width="${BP.plinthW}" height="${BP.plinthH}" rx="2" ${LS.visible}/>`;
+  b += `<rect x="${-BP.capW / 2}" y="${Y(1.145)}" width="${BP.capW}" height="${BP.capH}" rx="1.8" ${LS.visible}/>`;
+
+  // shelf bay (glass) + bottles
+  const bayTop = Y(0.90) - BP.bayH / 2;
+  b += `<rect x="${-BP.bayW / 2}" y="${bayTop}" width="${BP.bayW}" height="${BP.bayH}" rx="1" ${LS.visible}/>`;
+  b += `<rect x="${-BP.bayW / 2}" y="${bayTop}" width="${BP.bayW}" height="${BP.bayH}" rx="1" ${LS.hidden}/>`;
+  BP.bottleXs.forEach((bx, i) => {
+    const th = BP.bottleTall[i];
+    const base = bayTop + BP.bayH - 1.5;
+    b += `<rect x="${bx - BP.bottleR}" y="${base - th}" width="${BP.bottleR * 2}" height="${th}" rx="${BP.bottleR}" ${LS.thin}/>`;
+    b += `<line x1="${bx}" y1="${base - th - 2}" x2="${bx}" y2="${base + 1}" ${LS.center}/>`;
+  });
+  // shelf strip light
+  b += `<rect x="${-BP.shelfLedW / 2}" y="${bayTop + 1}" width="${BP.shelfLedW}" height="${BP.shelfLedH}" fill="#7fd4ff" stroke="none"/>`;
+
+  // touchscreen + payment panel
+  const scrX = BP.screenCX, scrY = Y(0.56) - BP.screenH / 2;
+  b += `<rect x="${scrX - BP.screenW / 2}" y="${scrY}" width="${BP.screenW}" height="${BP.screenH}" rx="0.8" ${LS.visible}/>`;
+  b += `<line x1="${scrX}" y1="${scrY - 2}" x2="${scrX}" y2="${scrY + BP.screenH + 2}" ${LS.center}/>`;
+  b += `<line x1="${scrX - BP.screenW / 2 - 2}" y1="${scrY + BP.screenH / 2}" x2="${scrX + BP.screenW / 2 + 2}" y2="${scrY + BP.screenH / 2}" ${LS.center}/>`;
+
+  const payX = BP.payCX, payY = Y(0.56) - BP.payH / 2;
+  b += `<rect x="${payX - BP.payW / 2}" y="${payY}" width="${BP.payW}" height="${BP.payH}" rx="0.8" ${LS.visible}/>`;
+  b += `<rect x="${payX - BP.payScrW / 2}" y="${Y(0.56 + 0.01) - BP.payScrH / 2}" width="${BP.payScrW}" height="${BP.payScrH}" rx="0.5" ${LS.thin}/>`;
+  b += `<rect x="${payX - BP.slotW / 2}" y="${Y(0.56 + 0.105) - BP.slotH / 2}" width="${BP.slotW}" height="${BP.slotH}" ${LS.thin}/>`;
+  b += `<rect x="${payX - BP.scanW / 2}" y="${Y(0.56 - 0.115) - BP.scanH / 2}" width="${BP.scanW}" height="${BP.scanH}" rx="0.5" ${LS.thin}/>`;
+
+  // dispenser capsules (4) with center lines
+  BP.tubeXs.forEach((tx) => {
+    const th = BP.tubeLen + BP.tubeR * 2;
+    b += `<rect x="${tx - BP.tubeR}" y="${Y(0.25) - th / 2}" width="${BP.tubeR * 2}" height="${th}" rx="${BP.tubeR}" ${LS.visible}/>`;
+    b += `<circle cx="${tx}" cy="${Y(0.25)}" r="${BP.coreR * 0.45}" ${LS.thin}/>`;
+    b += `<line x1="${tx}" y1="${Y(0.25) - th / 2 - 3}" x2="${tx}" y2="${Y(0.25) + th / 2 + 3}" ${LS.center}/>`;
+    b += `<line x1="${tx - BP.tubeR - 3}" y1="${Y(0.25)}" x2="${tx + BP.tubeR + 3}" y2="${Y(0.25)}" ${LS.center}/>`;
+  });
+
+  // LED strips
+  for (const sx of [-1, 1]) {
+    b += `<rect x="${sx * (hw - 1.4) - BP.ledW / 2}" y="${Y(H * 0.92)}" width="${BP.ledW}" height="${BP.ledH}" fill="#7fd4ff" stroke="none"/>`;
+  }
+
+  // dimensions
+  b += dimH(-hw, hw, BP.h + 10, n1(BP.w), BP.h);
+  b += dimV(hw + 10, 0, BP.h, n1(BP.h), hw);
+  b += dimH(BP.tubeXs[0] - BP.tubeR, BP.tubeXs[1] + BP.tubeR, BP.h + 17, n1(0.18 * SCALE * 100) + ' pitch', Y(0.25) + 12);
+  b += dimH(scrX - BP.screenW / 2, scrX + BP.screenW / 2, BP.h + 10, n1(BP.screenW) + ' × ' + n1(BP.screenH), scrY + BP.screenH);
+  b += dimV(-hw - 9, Y(0.56) - BP.screenH / 2, Y(0.56) + BP.screenH / 2, n1(BP.screenH), -hw);
+
+  // datum dimensions from floor (local y=0 is carcass bottom; floor offset shown separately)
+  b += dimV(hw + 22, Y(0.25), BP.h, 'nozzle +' + n1(BP.tubeCY) + ' dr box', hw);
+
+  // balloons
+  b += balloon(1, -hw - 14, bayTop + BP.bayH / 2, -BP.bayW / 2, bayTop + BP.bayH / 2);
+  b += balloon(2, -hw - 14, scrY + BP.screenH / 2, scrX - BP.screenW / 2, scrY + BP.screenH / 2);
+  b += balloon(3, hw + 14, payY + BP.payH / 2, payX + BP.payW / 2, payY + BP.payH / 2);
+  b += balloon(4, hw + 14, Y(0.25), BP.tubeXs[3] + BP.tubeR, Y(0.25));
+  b += balloon(5, -hw - 14, Y(H * 0.92) + BP.ledH / 2, -hw + 1.4, Y(H * 0.92) + BP.ledH / 2);
+
+  b += txt(0, -8, 'TAMPAK DEPAN  ·  SKALA 1:1', { size: 3, weight: 600 });
+  return { body: b, vb: `${-hw - 26} -14 ${BP.w + 62} ${BP.h + 44}` };
+}
+
+/* ================================================================== *
+ * VIEW 2 — side elevation + section A-A
+ * ================================================================== */
+function viewSide() {
+  let b = '';
+  const hd = BP.d / 2;
+
+  b += `<rect x="${-hd}" y="0" width="${BP.d}" height="${BP.h}" rx="4.5" ${LS.visible}/>`;
+  // internal cavity (hidden)
+  b += `<rect x="${-hd + 2.5}" y="3" width="${BP.d - 5}" height="${BP.h - 6}" rx="2" ${LS.hidden}/>`;
+  // nozzle protruding forward (left = front)
+  const ny = Y(0.25);
+  b += `<path d="M ${-hd} ${ny - BP.nozBaseD / 2} L ${-hd - BP.nozLen} ${ny - BP.nozTipD / 2} L ${-hd - BP.nozLen} ${ny + BP.nozTipD / 2} L ${-hd} ${ny + BP.nozBaseD / 2} Z" ${LS.visible}/>`;
+  // capsule depth (rim)
+  b += `<rect x="${-hd - 1.5}" y="${ny - BP.rimR}" width="4.5" height="${BP.rimR * 2}" rx="2.2" ${LS.thin}/>`;
+  // wall datum
+  b += `<line x1="${hd}" y1="-8" x2="${hd}" y2="${BP.h + 8}" ${LS.accent} stroke-dasharray="4 2"/>`;
+  b += txt(hd + 4, BP.h / 2, 'DINDING', { anchor: 'start', size: 2.2, fill: '#ffb894' });
+  // section line A-A through nozzle row
+  b += `<line x1="${-hd - 14}" y1="${ny}" x2="${hd + 14}" y2="${ny}" ${LS.center} stroke-dasharray="10 2 2 2"/>`;
+  b += txt(-hd - 16, ny - 2, 'A', { size: 3, weight: 600 });
+  b += txt(hd + 16, ny - 2, 'A', { size: 3, weight: 600 });
+
+  b += dimH(-hd, hd, BP.h + 12, n1(BP.d), BP.h);
+  b += dimV(-hd - 12, 0, BP.h, n1(BP.h), -hd);
+  b += dimH(-hd - BP.nozLen, -hd, BP.h + 6, n1(BP.nozLen), ny);
+
+  b += txt(0, -12, 'TAMPAK SAMPING  ·  SKALA 1:1', { size: 3, weight: 600 });
+  return { body: b, vb: `${-hd - 24} -18 ${BP.d + 56} ${BP.h + 46}` };
+}
+
+/* ================================================================== *
+ * VIEW 3 — top view (plan)
+ * ================================================================== */
+function viewTop() {
+  let b = '';
+  const hw = BP.w / 2, hd = BP.d / 2;
+
+  b += `<rect x="${-hw}" y="${-hd}" width="${BP.w}" height="${BP.d}" rx="4.5" ${LS.visible}/>`;
+  b += `<rect x="${-BP.bayW / 2}" y="${-hd + 3}" width="${BP.bayW}" height="7" ${LS.thin}/>`;
+  // front face line
+  b += `<line x1="${-hw}" y1="${hd}" x2="${hw}" y2="${hd}" ${LS.accent} stroke-width="0.7"/>`;
+  b += txt(hw + 3, hd, 'DEPAN', { anchor: 'start', size: 2.2, fill: '#ffb894' });
+
+  BP.tubeXs.forEach((tx) => {
+    b += `<circle cx="${tx}" cy="${hd - 6}" r="${BP.tubeR}" ${LS.visible}/>`;
+    b += `<circle cx="${tx}" cy="${hd - 6}" r="${BP.coreR * 0.45}" ${LS.thin}/>`;
+    b += `<line x1="${tx - BP.tubeR - 3}" y1="${hd - 6}" x2="${tx + BP.tubeR + 3}" y2="${hd - 6}" ${LS.center}/>`;
+    b += `<line x1="${tx}" y1="${hd - 6 - BP.tubeR - 3}" x2="${tx}" y2="${hd - 6 + BP.tubeR + 3}" ${LS.center}/>`;
+  });
+
+  b += dimH(-hw, hw, hd + 9, n1(BP.w), hd);
+  b += dimV(hw + 10, -hd, hd, n1(BP.d), hw);
+
+  b += txt(0, -hd - 5, 'TAMPAK ATAS  ·  SKALA 1:1', { size: 3, weight: 600 });
+  return { body: b, vb: `${-hw - 14} ${-hd - 12} ${BP.w + 42} ${BP.d + 32}` };
+}
+
+/* ================================================================== *
+ * VIEW 4 — section A-A (through nozzle row, looking down)
+ * ================================================================== */
+function viewSection() {
+  let b = '';
+  const hw = BP.w / 2;
+  const wallT = 1.6;
+
+  // outer shell cut: outer + inner rect = ring, hatched via clip path
+  b += `<rect x="${-hw}" y="0" width="${BP.w}" height="${BP.h}" rx="4.5" ${LS.visible}/>`;
+  b += `<rect x="${-hw + wallT}" y="${wallT}" width="${BP.w - wallT * 2}" height="${BP.h - wallT * 2}" rx="3.5" ${LS.visible}/>`;
+
+  // hatch clipped to the shell ring only
+  const ring = `M ${-hw} 0 h ${BP.w} v ${BP.h} h ${-BP.w} Z M ${-hw + wallT} ${wallT} h ${BP.w - wallT * 2} v ${BP.h - wallT * 2} h ${-(BP.w - wallT * 2)} Z`;
+  b += `<clipPath id="ringClip"><path d="${ring}" clip-rule="evenodd"/></clipPath>`;
+  b += `<g clip-path="url(#ringClip)" stroke="#7fa6cf" stroke-width="0.55" fill="none" stroke-opacity="0.9">`;
+  for (let i = -BP.h - BP.w; i < BP.w + BP.h; i += 3.2) {
+    b += `<line x1="${i}" y1="0" x2="${i + BP.h}" y2="${BP.h}"/>`;
+  }
+  b += `</g>`;
+
+  // internal volumes
+  const bayTop = Y(0.90) - BP.bayH / 2;
+  b += `<rect x="${-BP.bayW / 2}" y="${bayTop}" width="${BP.bayW}" height="${BP.bayH}" rx="1" ${LS.visible}/>`;
+  b += `<rect x="${-BP.bayW / 2 + 1.2}" y="${bayTop + 1.2}" width="${BP.bayW - 2.4}" height="${BP.bayH - 2.4}" rx="0.6" ${LS.hidden}/>`;
+
+  const scrY = Y(0.56) - BP.screenH / 2;
+  b += `<rect x="${BP.screenCX - BP.screenW / 2}" y="${scrY}" width="${BP.screenW}" height="${BP.screenH}" rx="0.8" ${LS.visible}/>`;
+  const payY = Y(0.56) - BP.payH / 2;
+  b += `<rect x="${BP.payCX - BP.payW / 2}" y="${payY}" width="${BP.payW}" height="${BP.payH}" rx="0.8" ${LS.visible}/>`;
+
+  // nozzle row in section: capsule bores + nozzles pointing forward (down)
+  BP.tubeXs.forEach((tx) => {
+    const th = BP.tubeLen + BP.tubeR * 2;
+    b += `<rect x="${tx - BP.tubeR}" y="${Y(0.25) - th / 2}" width="${BP.tubeR * 2}" height="${th}" rx="${BP.tubeR}" ${LS.visible}/>`;
+    b += `<rect x="${tx - BP.coreR}" y="${Y(0.25) - BP.coreR}" width="${BP.coreR * 2}" height="${BP.coreR * 2}" rx="1.2" ${LS.thin}/>`;
+  });
+
+  b += dimH(-hw, hw, BP.h + 10, n1(BP.w), BP.h);
+  b += dimV(hw + 10, 0, BP.h, n1(BP.h), hw);
+  b += leader(-hw + wallT / 2, BP.h - 14, -hw - 6, BP.h - 20, 'dinding 5 mm', 'end');
+  b += txt(0, -8, 'POTONGAN A-A  ·  SKALA 1:1', { size: 3, weight: 600 });
+  return { body: b, vb: `${-hw - 22} -14 ${BP.w + 52} ${BP.h + 40}` };
+}
+
+/* ================================================================== *
+ * VIEW 5 — nozzle detail 6:1
+ * ================================================================== */
+function viewNozzle() {
+  const K = 6;
+  const L = BP.nozLen * K, d1 = BP.nozTipD * K, d2 = BP.nozBaseD * K;
+  let b = '';
+  b += `<path d="M 0 ${-d2 / 2} L ${L} ${-d1 / 2} L ${L} ${d1 / 2} L 0 ${d2 / 2} Z" ${LS.visible}/>`;
+  b += `<line x1="-5" y1="0" x2="${L + 5}" y2="0" ${LS.center}/>`;
+  b += dimV(L + 6, -d2 / 2, d2 / 2, 'Ø' + n1(BP.nozBaseD), L + 1);
+  b += dimV(L + 14, -d1 / 2, d1 / 2, 'Ø' + n1(BP.nozTipD), L + 1);
+  b += dimH(0, L, d2 / 2 + 7, n1(BP.nozLen), 0);
+  b += txt(L / 2, -d2 / 2 - 5, 'DETAIL B  ·  SKALA 6:1', { size: 3, weight: 600 });
+  b += leader(L * 0.5, d2 / 2, L * 0.5 + 6, d2 / 2 + 12, 'bahan: kuningan / chrome', 'start');
+  return { body: b, vb: `-8 ${-d2 / 2 - 10} ${L + 46} ${d2 + 34}` };
+}
+
+/* ================================================================== *
+ * BILL OF MATERIALS
+ * ================================================================== */
+const BOM = [
+  [1, 'Rak parfum (kaca + 4 botol)', '1', 'kaca tempered 3 mm / PETG', n1(BP.bayW) + ' × ' + n1(BP.bayH)],
+  [2, 'Layar sentuh', '1', 'kaca + panel IPS', n1(BP.screenW) + ' × ' + n1(BP.screenH) + ' (13,6")'],
+  [3, 'Panel bayar', '1', 'ABS + chrome', n1(BP.payW) + ' × ' + n1(BP.payH)],
+  [4, 'Modul semprot (tabung + nozzle)', '4', 'kaca borosilikat / kuningan', 'Ø' + n1(BP.tubeR * 2) + ' × ' + n1(BP.tubeLen)],
+  [5, 'Strip LED', '2', 'aluminium + PMMA', n1(BP.ledW) + ' × ' + n1(BP.ledH)],
+  [6, 'Carcass', '1', 'acrylic hitam 5 mm', n1(BP.w) + ' × ' + n1(BP.h) + ' × ' + n1(BP.d)],
+  [7, 'Plinth', '1', 'acrylic hitam 5 mm', n1(BP.plinthW) + ' × ' + n1(BP.plinthH)],
+  [8, 'Top cap', '1', 'acrylic hitam 5 mm', n1(BP.capW) + ' × ' + n1(BP.capH)],
+  [9, 'Bracket dinding', '2', 'baja 3 mm, zinc plated', '34 × 16'],
+];
+
+function tableBOM() {
+  const x0 = 0, w = 176;
+  const cols = [10, 62, 14, 52, 38];
+  let s = '';
+  s += `<rect x="${x0}" y="0" width="${w}" height="9" fill="#1a2130" stroke="#3d4a5c" stroke-width="0.3"/>`;
+  s += txt(x0 + cols[0] / 2, 6.2, 'NO', { size: 2.6, weight: 600 });
+  s += txt(x0 + cols[0] + cols[1] / 2, 6.2, 'KOMPONEN', { size: 2.6, weight: 600 });
+  s += txt(x0 + cols[0] + cols[1] + cols[2] / 2, 6.2, 'QTY', { size: 2.6, weight: 600 });
+  s += txt(x0 + cols[0] + cols[1] + cols[2] + cols[3] / 2, 6.2, 'BAHAN', { size: 2.6, weight: 600 });
+  s += txt(x0 + cols[0] + cols[1] + cols[2] + cols[3] + cols[4] / 2, 6.2, 'UKURAN (cm)', { size: 2.6, weight: 600 });
+
+  const rowH = 7.4;
+  BOM.forEach((r, i) => {
+    const y = 9 + i * rowH;
+    s += `<rect x="${x0}" y="${y}" width="${w}" height="${rowH}" fill="none" stroke="#3d4a5c" stroke-width="0.25"/>`;
+    s += txt(x0 + cols[0] / 2, y + 5, String(r[0]), { size: 2.5 });
+    s += txt(x0 + cols[0] + 2, y + 5, r[1], { size: 2.5, anchor: 'start' });
+    s += txt(x0 + cols[0] + cols[1] + cols[2] / 2, y + 5, r[2], { size: 2.5 });
+    s += txt(x0 + cols[0] + cols[1] + cols[2] + 2, y + 5, r[3], { size: 2.5, anchor: 'start' });
+    s += txt(x0 + cols[0] + cols[1] + cols[2] + cols[3] + 2, y + 5, r[4], { size: 2.5, anchor: 'start' });
+  });
+  // verticals
+  let cx = x0;
+  for (const c of cols.slice(0, 4)) {
+    cx += c;
+    s += `<line x1="${cx}" y1="0" x2="${cx}" y2="${9 + BOM.length * rowH}" stroke="#3d4a5c" stroke-width="0.25"/>`;
+  }
+  s += `<line x1="${x0 + w}" y1="0" x2="${x0 + w}" y2="${9 + BOM.length * rowH}" stroke="#3d4a5c" stroke-width="0.25"/>`;
+  return { body: s, w, h: 9 + BOM.length * rowH };
+}
+
+/* ================================================================== *
+ * NOTES + TITLE BLOCK
+ * ================================================================== */
+const NOTES = [
+  'SEMUA UKURAN DALAM CM, SKALA 1:1 PADA LEMBAR A3.',
+  'TOLERANSI UMUM: ±0,5 mm UNTUK POTONGAN LASER / CNC; ±1 mm UNTUK RANGKA.',
+  'BENTUK TEPI: RADIUS 6 mm PADA SELURUH TEPI LUAR (R6).',
+  'PERMUKAAN: ACRYLIC HITAM, CLEARCOAT; CHROME: POLISH (Ra ≤ 0,4 µm).',
+  'NOZZLE: 4 UNIT, PITCH 13,5 cm, TINGGI BARIS 138,8 cm DARI LANTAI.',
+  'POSISI DINDING: SISI BELAKANG CARCASS RATA DENGAN DINDING (TANPA CELAH).',
+  'BEBAN GANTUNG: BRACKET 2 UNIT, MASING-MASING ≥ 15 kg (SAFETY FACTOR 3).',
+  'TIDAK DITAMPILKAN: RANGKA DALAM, POMPA, ATOMISER, JALUR CAIRAN.',
+];
+
+function notesBlock() {
+  let s = txt(0, 0, 'CATATAN UMUM', { size: 3, weight: 600, anchor: 'start', fill: '#ffd0b8' });
+  NOTES.forEach((n, i) => {
+    s += txt(0, 6 + i * 5.2, `${i + 1}.  ${n}`, { size: 2.4, anchor: 'start' });
+  });
+  return s;
+}
+
+function titleBlock() {
+  const w = 176, h = 44;
+  let s = `<rect x="0" y="0" width="${w}" height="${h}" fill="none" stroke="#3d4a5c" stroke-width="0.4"/>`;
+  // grid
+  s += `<line x1="0" y1="11" x2="${w}" y2="11" stroke="#3d4a5c" stroke-width="0.3"/>`;
+  s += `<line x1="0" y1="22" x2="${w}" y2="22" stroke="#3d4a5c" stroke-width="0.3"/>`;
+  s += `<line x1="0" y1="33" x2="${w}" y2="33" stroke="#3d4a5c" stroke-width="0.3"/>`;
+  s += `<line x1="88" y1="11" x2="88" y2="${h}" stroke="#3d4a5c" stroke-width="0.3"/>`;
+
+  s += txt(4, 7, 'PARFUM VENDING MACHINE — MODEL COMPACT', { size: 3.4, weight: 700, anchor: 'start', fill: '#e6edf7' });
+  s += txt(4, 18, 'JENIS:  RANCANGAN PRODUK (CONCEPT)', { size: 2.4, anchor: 'start' });
+  s += txt(92, 18, 'SKALA:  1:1', { size: 2.4, anchor: 'start' });
+  s += txt(4, 29, 'UKURAN:  ' + n1(BP.w) + ' × ' + n1(BP.h) + ' × ' + n1(BP.d) + ' cm', { size: 2.4, anchor: 'start' });
+  s += txt(92, 29, 'BERAT:  ~28 kg (estimasi)', { size: 2.4, anchor: 'start' });
+  s += txt(4, 40, 'LEMBAR:  1 / 1', { size: 2.4, anchor: 'start' });
+  s += txt(92, 40, 'REV:  A', { size: 2.4, anchor: 'start' });
+  return { body: s, w, h };
+}
+
+/* ================================================================== *
+ * Compose the A3 sheet
+ * ================================================================== */
+function buildSheet() {
+  const front = viewFront();
+  const side = viewSide();
+  const top = viewTop();
+  const sect = viewSection();
+  const noz = viewNozzle();
+  const bom = tableBOM();
+  const tb = titleBlock();
+
+  // viewport layout inside the drawing frame (mm)
+  const L = {
+    front:  { x: 26,  y: 24 },
+    side:   { x: 112, y: 24 },
+    top:    { x: 26,  y: 176 },
+    sect:   { x: 112, y: 176 },
+    noz:    { x: 190, y: 176 },
+    bom:    { x: 214, y: 18 },
+    notes:  { x: 214, y: 100 },
+    title:  { x: 214, y: 214 },
+  };
+
+  let s = `<svg viewBox="0 0 ${SH.w} ${SH.h}" xmlns="http://www.w3.org/2000/svg" class="bp-svg">`;
+  s += `<rect width="${SH.w}" height="${SH.h}" fill="#0b0f16"/>`;
+  s += `<rect x="${FR.x}" y="${FR.y}" width="${FR.w}" height="${FR.h}" fill="none" stroke="#5f7fa8" stroke-width="0.5"/>`;
+
+  // zone markers: 1..8 horizontal, A..F vertical
+  for (let i = 0; i < 8; i++) {
+    const x = FR.x + FR.w * (i + 0.5) / 8;
+    s += txt(x, FR.y - 2.4, String(i + 1), { size: 2.2, fill: '#5f7fa8' });
+    s += txt(x, FR.y + FR.h + 5.4, String(i + 1), { size: 2.2, fill: '#5f7fa8' });
+  }
+  const ZL = ['A', 'B', 'C', 'D', 'E', 'F'];
+  for (let i = 0; i < 6; i++) {
+    const y = FR.y + FR.h * (i + 0.5) / 6;
+    s += txt(FR.x - 4, y + 0.8, ZL[i], { size: 2.2, fill: '#5f7fa8' });
+    s += txt(FR.x + FR.w + 4, y + 0.8, ZL[i], { size: 2.2, fill: '#5f7fa8' });
+  }
+
+  const place = (view, at, label) =>
+    `<g transform="translate(${at.x},${at.y})"><svg x="0" y="0" viewBox="${view.vb}" width="78" height="140" preserveAspectRatio="xMidYMin meet">${view.body}</svg></g>`;
+
+  // views (fixed boxes so the sheet is readable at any zoom)
+  const box = (view, at, w, h) =>
+    `<svg x="${at.x}" y="${at.y}" width="${w}" height="${h}" viewBox="${view.vb}" preserveAspectRatio="xMidYMin meet">${view.body}</svg>`;
+
+  s += box(front, L.front, 82, 150);
+  s += box(side, L.side, 74, 150);
+  s += box(top, L.top, 82, 66);
+  s += box(sect, L.sect, 74, 66);
+  s += box(noz, L.noz, 40, 66);
+
+  s += `<g transform="translate(${L.bom.x},${L.bom.y})">${bom.body}</g>`;
+  s += `<g transform="translate(${L.notes.x},${L.notes.y})">${notesBlock()}</g>`;
+  s += `<g transform="translate(${L.title.x},${L.title.y})">${tb.body}</g>`;
+
+  // section markers on the front view (A-A at nozzle row)
+  s += `</svg>`;
+  return s;
+}
+
+const bpHost = document.getElementById('bp-sheets');
+bpHost.innerHTML = buildSheet();
+document.getElementById('bp-meta').textContent =
+  `A3 landscape · ${SH.w} × ${SH.h} mm · skala 1:1 dalam cm · kotak ${n1(BP.w)} × ${n1(BP.h)} × ${n1(BP.d)} cm · digenerate dari konstanta model`;
+
+
+function dimTag(text, position) {
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  c.width = 512; c.height = 128;
+  ctx.fillStyle = 'rgba(8,16,24,0.92)';
+  ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 18); ctx.fill();
+  ctx.strokeStyle = 'rgba(127,212,255,0.85)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 18); ctx.stroke();
+  ctx.fillStyle = '#cfeaff'; ctx.font = '600 46px -apple-system, Helvetica, Arial';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 66);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sprite.scale.set(0.26, 0.065, 1);
+  sprite.position.copy(position);
+  sprite.renderOrder = 11;
+  return sprite;
+}
+
+function dimLine(a, b, tick) {
+  dimGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), dimMat));
+  const t1 = a.clone().sub(tick), t2 = a.clone().add(tick);
+  const t3 = b.clone().sub(tick), t4 = b.clone().add(tick);
+  dimGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([t1, t2]), dimMat));
+  dimGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([t3, t4]), dimMat));
+}
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// lebar (depan, di bawah box)
+dimLine(V(-halfW, yBot - 0.1, halfD), V(halfW, yBot - 0.1, halfD), V(0, 0.025, 0));
+dimGroup.add(dimTag(cm(W * SCALE) + ' cm', V(0, yBot - 0.17, halfD)));
+
+// tinggi (sisi kanan; tag diturunkan supaya tidak menabrak label "Panel bayar")
+dimLine(V(halfW + 0.13, yBot, halfD), V(halfW + 0.13, yTop, halfD), V(0.025, 0, 0));
+dimGroup.add(dimTag(cm(H * SCALE) + ' cm', V(halfW + 0.25, yBot + 0.25, halfD)));
+
+// tebal (sisi kiri, arah z)
+dimLine(V(-halfW - 0.13, yBot - 0.1, -halfD), V(-halfW - 0.13, yBot - 0.1, halfD), V(0, 0.025, 0));
+dimGroup.add(dimTag(cm(D * SCALE) + ' cm', V(-halfW - 0.15, yBot - 0.17, 0)));
+
+// tinggi nozzle dari lantai: leader pendek di kiri baris nozzle (bukan garis penuh ke lantai)
+dimLine(V(-halfW, yNoz, halfD), V(-halfW - 0.14, yNoz, halfD), V(0, 0.025, 0));
+dimGroup.add(dimTag('nozzle ' + cm(yNoz) + ' cm', V(-halfW - 0.26, yNoz, halfD)));
+
+// panjang strip LED (garis vertikal di kanan mesin; tag di bawah supaya tidak menabrak label lain)
+dimLine(V(halfW + 0.06, yBot, halfD + 0.02), V(halfW + 0.06, yBot + H * 0.84 * SCALE, halfD + 0.02), V(0.02, 0, 0));
+dimGroup.add(dimTag('LED ' + cm(H * 0.84 * SCALE) + ' cm', V(halfW + 0.19, yBot + 0.04, halfD + 0.02)));
+
+const dimBtn = document.getElementById('toggle-dims');
+dimBtn.addEventListener('click', () => {
+  dimGroup.visible = !dimGroup.visible;
+  dimBtn.setAttribute('aria-pressed', String(dimGroup.visible));
+});
+
+const specsBtn = document.getElementById('toggle-specs');
+const specsPanel = document.getElementById('specs');
+specsBtn.addEventListener('click', () => {
+  specsPanel.hidden = !specsPanel.hidden;
+  specsBtn.setAttribute('aria-pressed', String(!specsPanel.hidden));
+});
+
+const bpPanel = document.getElementById('blueprint');
+const tab3d = document.getElementById('tab-3d');
+const tabBp = document.getElementById('tab-blueprint');
+
+function setMode(bp) {
+  bpPanel.hidden = !bp;
+  tab3d.setAttribute('aria-selected', String(!bp));
+  tabBp.setAttribute('aria-selected', String(bp));
+  document.querySelector('.hud').hidden = bp;
+  document.getElementById('specs').hidden = bp;
+}
+tab3d.addEventListener('click', () => setMode(false));
+tabBp.addEventListener('click', () => setMode(true));
+
+/* ------------------------------------------------------------------ *
+ * Loop
+ * ------------------------------------------------------------------ */
+const clock = new THREE.Clock();
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (sprayTimer > 0) {
+    sprayTimer -= dt;
+    for (let i = 0; i < SPRAY_COUNT; i++) {
+      const i3 = i * 3;
+      sprayLife[i] -= dt;
+      if (sprayLife[i] <= 0) {
+        sprayPos[i3 + 1] = -999;
+        continue;
+      }
+      sprayPos[i3]     += sprayVel[i3] * dt;
+      sprayPos[i3 + 1] += sprayVel[i3 + 1] * dt;
+      sprayPos[i3 + 2] += sprayVel[i3 + 2] * dt;
+      sprayVel[i3 + 1] -= 0.3 * dt;
+      sprayVel[i3 + 2] *= 1 - 0.9 * dt;
+    }
+    sprayGeo.attributes.position.needsUpdate = true;
+    sprayMat.opacity = Math.max(0, sprayMat.opacity - dt * 0.45);
+  }
+
+  if (ledOn) {
+    matLed.emissiveIntensity = 1.45 + Math.sin(clock.elapsedTime * 2.2) * 0.3;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,676 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Parfum Vending Machine — live preview</title>
+<style>
+  :root {
+    --ink: #0c0f14;
+    --panel: #12161d;
+    --panel-2: #1a1f28;
+    --panel-hover: #222a35;
+    --line: #262d38;
+    --line-strong: #36414f;
+    --text: #e8ecf2;
+    --muted: #cdd6e3;
+    --accent: #ff7a3d;
+    --accent-deep: #c2431a;
+    --accent-deep-hover: #a83a15;
+    --on-accent: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--ink);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    overflow: hidden;
+  }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  .hud {
+    position: fixed;
+    left: 20px; top: 20px;
+    width: 258px;
+    padding: 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+  .hud h1 { margin: 0 0 2px; font-size: 14px; letter-spacing: -0.01em; }
+  .hud p { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+
+  .group { margin-bottom: 12px; }
+  .group:last-child { margin-bottom: 0; }
+  .group > span {
+    display: block; margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 11px; font-weight: 600;
+  }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  button.chip {
+    appearance: none;
+    padding: 7px 11px;
+    background: var(--panel-2);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    font: inherit; font-size: 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, transform .1s;
+  }
+  button.chip:hover { background: var(--panel-hover); border-color: var(--line-strong); }
+  button.chip:active { transform: translateY(1px); }
+  button.chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.chip:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.chip[aria-pressed="true"] {
+    background: rgba(255, 122, 61, 0.18);
+    border-color: var(--accent);
+  }
+  button.chip.primary {
+    background: var(--accent-deep); border-color: var(--accent-deep);
+    color: var(--on-accent); font-weight: 700; font-size: 13px;
+  }
+  button.chip.primary:hover { background: var(--accent-deep-hover); border-color: var(--accent-deep-hover); }
+
+  .foot {
+    position: fixed; right: 20px; bottom: 16px;
+    color: var(--muted); font-size: 11px; text-align: right;
+  }
+  .foot kbd {
+    background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 5px; padding: 1px 5px; font-size: 10.5px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    button.chip { transition: none; }
+    button.chip:active { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<aside class="hud">
+  <h1>Parfum Vending Machine</h1>
+  <p>Model dari reel Instagram · drag untuk orbit</p>
+
+  <div class="group">
+    <span>Tampilan</span>
+    <div class="chips" id="views"></div>
+  </div>
+
+  <div class="group">
+    <span>Aksi</span>
+    <div class="chips">
+      <button class="chip primary" id="spray">Semprot parfum</button>
+      <button class="chip" id="toggle-led" aria-pressed="true">Lampu LED</button>
+      <button class="chip" id="toggle-labels" aria-pressed="true">Label</button>
+    </div>
+  </div>
+</aside>
+
+<div class="foot">
+  <kbd>drag</kbd> orbit · <kbd>scroll</kbd> zoom · <kbd>klik tabung</kbd> semprot
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+} }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ------------------------------------------------------------------ *
+ * Renderer / scene
+ * ------------------------------------------------------------------ */
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x090c11);
+scene.fog = new THREE.Fog(0x090c11, 8, 20);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(2.3, 1.7, 3.5);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.0, 0);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 1.5;
+controls.maxDistance = 9;
+controls.maxPolarAngle = Math.PI * 0.52;
+
+/* ------------------------------------------------------------------ *
+ * Lights
+ * ------------------------------------------------------------------ */
+scene.add(new THREE.HemisphereLight(0x8fb2ff, 0x14100c, 0.4));
+
+const key = new THREE.DirectionalLight(0xfff2e2, 2.1);
+key.position.set(3.0, 5.0, 3.4);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -3;
+key.shadow.camera.right = 3;
+key.shadow.camera.top = 4.5;
+key.shadow.camera.bottom = -0.5;
+key.shadow.bias = -0.0009;
+key.shadow.radius = 3;
+scene.add(key);
+
+const rim = new THREE.DirectionalLight(0x3f6dff, 1.1);
+rim.position.set(-3.2, 2.4, -3.0);
+scene.add(rim);
+
+const floorFill = new THREE.PointLight(0xff7a3d, 4, 5, 2);
+floorFill.position.set(0, 0.22, 1.3);
+scene.add(floorFill);
+
+/* ------------------------------------------------------------------ *
+ * Materials
+ * ------------------------------------------------------------------ */
+const matBody     = new THREE.MeshStandardMaterial({ color: 0x14181e, roughness: 0.45, metalness: 0.5 });
+const matBodyDark = new THREE.MeshStandardMaterial({ color: 0x0b0e12, roughness: 0.55, metalness: 0.35 });
+const matFascia   = new THREE.MeshStandardMaterial({ color: 0x1a1f27, roughness: 0.38, metalness: 0.6 });
+const matPanel    = new THREE.MeshStandardMaterial({ color: 0x222933, roughness: 0.3, metalness: 0.75 });
+const matChrome   = new THREE.MeshStandardMaterial({ color: 0xdbe1ea, roughness: 0.14, metalness: 1 });
+const matChromeDim = new THREE.MeshStandardMaterial({ color: 0x8f99a8, roughness: 0.32, metalness: 0.95 });
+const matGlass    = new THREE.MeshPhysicalMaterial({
+  color: 0xcfe4ff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.07,
+  side: THREE.DoubleSide, depthWrite: false,
+});
+const matBayBack  = new THREE.MeshStandardMaterial({
+  color: 0x161b22, roughness: 0.85, metalness: 0.1, emissive: 0x2a2118, emissiveIntensity: 1,
+});
+const matBayLight = new THREE.MeshStandardMaterial({
+  color: 0x0a0a0a, emissive: 0xfff2dc, emissiveIntensity: 1.4, roughness: 0.5,
+});
+const matLed      = new THREE.MeshStandardMaterial({
+  color: 0x061018, emissive: 0x7cc4ff, emissiveIntensity: 1.6, roughness: 0.4,
+});
+
+/* ------------------------------------------------------------------ *
+ * Dimensions (metres). Front face of the carcass is at z = F.
+ * ------------------------------------------------------------------ */
+const W = 1.02, H = 1.94, D = 0.62;
+const F = D / 2;
+
+const machine = new THREE.Group();
+scene.add(machine);
+
+const box = (w, h, d, mat, x, y, z) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+};
+
+/* --- carcass ------------------------------------------------------ */
+machine.add(box(W, H, D, matBody, 0, H / 2, 0));
+machine.add(box(W + 0.06, 0.1, D + 0.06, matBodyDark, 0, 0.05, 0));          // plinth
+machine.add(box(W + 0.04, 0.05, D + 0.04, matPanel, 0, H + 0.025, 0));       // top cap
+machine.add(box(W - 0.04, H - 0.1, 0.012, matFascia, 0, H / 2 + 0.02, F + 0.006)); // front fascia
+
+/* --- 1. upper shelf bay ------------------------------------------- */
+const bayY = 1.62, bayH = 0.4, bayW = W - 0.16;
+
+// recessed dark back plate + a warm strip light under the top bar
+machine.add(box(bayW, bayH, 0.02, matBayBack, 0, bayY, F + 0.018));
+const bayLight = box(bayW - 0.04, 0.012, 0.02, matBayLight, 0, bayY + bayH / 2 - 0.014, F + 0.034);
+bayLight.castShadow = false;
+machine.add(bayLight);
+
+// frame: four bars around the opening
+const frameMat = matChrome;
+const barT = 0.028;
+machine.add(box(bayW + barT * 2, barT, 0.05, frameMat, 0, bayY + bayH / 2 + barT / 2, F + 0.03));
+machine.add(box(bayW + barT * 2, barT, 0.05, frameMat, 0, bayY - bayH / 2 - barT / 2, F + 0.03));
+machine.add(box(barT, bayH + barT * 2, 0.05, frameMat, -bayW / 2 - barT / 2, bayY, F + 0.03));
+machine.add(box(barT, bayH + barT * 2, 0.05, frameMat,  bayW / 2 + barT / 2, bayY, F + 0.03));
+
+// glass pane in front of the opening
+const bayGlass = new THREE.Mesh(new THREE.PlaneGeometry(bayW, bayH), matGlass);
+bayGlass.position.set(0, bayY, F + 0.052);
+machine.add(bayGlass);
+
+// shelf
+machine.add(box(bayW, 0.012, 0.06, matPanel, 0, bayY - bayH / 2 + 0.02, F + 0.03));
+
+// bottles
+const bottleSpecs = [
+  { x: -0.32, color: 0xffb347, tall: 0.23 },
+  { x: -0.16, color: 0xff7a3d, tall: 0.19 },
+  { x:  0.00, color: 0x4fc3f7, tall: 0.25 },
+  { x:  0.16, color: 0x9b6bff, tall: 0.19 },
+  { x:  0.32, color: 0x3ddc97, tall: 0.22 },
+];
+const bottleNames = ['Amber Oud', 'Citrus Bloom', 'Blue Cedar', 'Violet Musk', 'Green Vetiver'];
+const bottles = [];
+
+for (const [i, spec] of bottleSpecs.entries()) {
+  const g = new THREE.Group();
+  g.userData.bottleIndex = i;
+  const liquid = new THREE.MeshStandardMaterial({
+    color: spec.color, roughness: 0.2, metalness: 0.1,
+    emissive: spec.color, emissiveIntensity: 0.18, transparent: true, opacity: 0.95,
+  });
+  const bodyH = spec.tall * 0.7;
+
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.044, bodyH, 24), liquid);
+  cyl.position.y = bodyH / 2;
+  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.04, spec.tall * 0.16, 24), liquid);
+  shoulder.position.y = bodyH + spec.tall * 0.08;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, spec.tall * 0.12, 16), matChrome);
+  neck.position.y = bodyH + spec.tall * 0.22;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.022, 20), matPanel);
+  cap.position.y = bodyH + spec.tall * 0.29;
+
+  for (const p of [cyl, shoulder, neck, cap]) { p.castShadow = true; g.add(p); }
+  g.position.set(spec.x, bayY - bayH / 2 + 0.026, F + 0.05);
+  machine.add(g);
+  bottles.push(g);
+}
+
+/* --- 2. touchscreen + payment cluster ------------------------------ */
+const screenY = 1.18;
+
+machine.add(box(0.5, 0.34, 0.022, matPanel, -0.2, screenY, F + 0.023));
+
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width = 880; screenCanvas.height = 560;
+const sctx = screenCanvas.getContext('2d');
+function paintScreen(activeIdx = 0) {
+  sctx.fillStyle = '#f2f6fd'; sctx.fillRect(0, 0, 880, 560);
+  sctx.fillStyle = '#0f141c';
+  sctx.font = '700 44px -apple-system, Helvetica, Arial'; sctx.fillText('PARFUM', 40, 74);
+  sctx.fillStyle = '#ff7a3d'; sctx.fillRect(40, 92, 110, 7);
+  sctx.font = '400 24px -apple-system, Helvetica, Arial'; sctx.fillStyle = '#6b7787';
+  sctx.fillText('Pilih aroma', 40, 140);
+
+  bottleSpecs.forEach((spec, i) => {
+    const y = 178 + i * 68;
+    const on = i === activeIdx;
+    sctx.fillStyle = on ? '#ffe6d6' : '#e9eef6';
+    sctx.beginPath(); sctx.roundRect(40, y, 800, 56, 12); sctx.fill();
+    sctx.fillStyle = '#' + spec.color.toString(16).padStart(6, '0');
+    sctx.beginPath(); sctx.arc(82, y + 28, 15, 0, Math.PI * 2); sctx.fill();
+    sctx.fillStyle = '#0f141c'; sctx.font = '500 25px -apple-system, Helvetica, Arial';
+    sctx.fillText(bottleNames[i], 118, y + 37);
+    sctx.fillStyle = on ? '#b8431c' : '#7b8797';
+    sctx.font = '500 23px -apple-system, Helvetica, Arial';
+    sctx.fillText('Rp 15.000', 700, y + 37);
+  });
+}
+paintScreen(0);
+const screenTex = new THREE.CanvasTexture(screenCanvas);
+screenTex.colorSpace = THREE.SRGBColorSpace;
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.28), new THREE.MeshBasicMaterial({ map: screenTex }));
+screen.position.set(-0.2, screenY, F + 0.036);
+machine.add(screen);
+
+// payment panel
+machine.add(box(0.3, 0.34, 0.022, matPanel, 0.32, screenY, F + 0.023));
+
+const payCanvas = document.createElement('canvas');
+payCanvas.width = 360; payCanvas.height = 180;
+const pctx = payCanvas.getContext('2d');
+pctx.fillStyle = '#08120e'; pctx.fillRect(0, 0, 360, 180);
+pctx.fillStyle = '#3ddc97'; pctx.font = '600 34px -apple-system, Helvetica, Arial';
+pctx.fillText('BAYAR', 24, 52);
+pctx.font = '400 26px -apple-system, Helvetica, Arial'; pctx.fillStyle = '#8ff0c4';
+pctx.fillText('QRIS · Kartu', 24, 100);
+for (let i = 0; i < 6; i++) {
+  pctx.fillStyle = i % 2 ? '#3ddc97' : '#134a35';
+  pctx.fillRect(24 + i * 26, 124, 18, 18);
+}
+const payTex = new THREE.CanvasTexture(payCanvas);
+payTex.colorSpace = THREE.SRGBColorSpace;
+const payScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.1), new THREE.MeshBasicMaterial({ map: payTex }));
+payScreen.position.set(0.32, screenY - 0.03, F + 0.036);
+machine.add(payScreen);
+
+const cardSlot = box(0.17, 0.022, 0.05, matChrome, 0.32, screenY + 0.1, F + 0.03);
+machine.add(cardSlot);
+machine.add(box(0.17, 0.03, 0.02, matBodyDark, 0.32, screenY + 0.1, F + 0.036));
+
+const scanner = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.06), new THREE.MeshBasicMaterial({ color: 0x2a0a12 }));
+scanner.position.set(0.32, screenY - 0.14, F + 0.036);
+machine.add(scanner);
+const scannerDot = new THREE.Mesh(new THREE.CircleGeometry(0.012, 16), new THREE.MeshBasicMaterial({ color: 0xff4d6d }));
+scannerDot.position.set(0.32, screenY - 0.14, F + 0.038);
+machine.add(scannerDot);
+
+/* --- 3. dispenser capsule rows (vertical pills, like the reel) ------ */
+const tubeRows = [0.86, 0.58];
+const tubeXs = [-0.29, -0.097, 0.097, 0.29];
+const tubeTargets = [];
+
+const matTubeGlass = new THREE.MeshPhysicalMaterial({
+  color: 0xdfeaff, roughness: 0.06, metalness: 0, transparent: true, opacity: 0.22,
+  side: THREE.DoubleSide, depthWrite: false,
+});
+const matTubeCore = new THREE.MeshStandardMaterial({ color: 0x0d1116, roughness: 0.8, metalness: 0.2 });
+
+const CAP_R = 0.052, CAP_LEN = 0.13;
+
+for (const ty of tubeRows) {
+  for (const tx of tubeXs) {
+    const cx = tx - 0.04;
+
+    // dark recess behind the capsule
+    machine.add(box(0.13, 0.26, 0.014, matBodyDark, cx, ty, F + 0.019));
+
+    // chrome rim: slightly larger capsule sitting proud of the face
+    const rim = new THREE.Mesh(new THREE.CapsuleGeometry(CAP_R + 0.012, CAP_LEN, 6, 24), matChromeDim);
+    rim.position.set(cx, ty, F + 0.03);
+    rim.scale.z = 0.3;
+    rim.castShadow = true;
+    machine.add(rim);
+
+    // dark core: makes the chrome read as a rim, not a solid pill
+    const core = new THREE.Mesh(new THREE.CapsuleGeometry(CAP_R - 0.004, CAP_LEN, 6, 24), matTubeCore);
+    core.position.set(cx, ty, F + 0.042);
+    core.scale.z = 0.35;
+    machine.add(core);
+
+    // nozzle tucked inside the core
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.016, 0.05, 16), matChrome);
+    nozzle.rotation.x = Math.PI / 2;
+    nozzle.position.set(cx, ty, F + 0.062);
+    machine.add(nozzle);
+
+    // glass capsule over everything
+    const glassCap = new THREE.Mesh(new THREE.CapsuleGeometry(CAP_R, CAP_LEN, 6, 24), matTubeGlass);
+    glassCap.position.set(cx, ty, F + 0.06);
+    glassCap.scale.z = 0.6;
+    machine.add(glassCap);
+
+    tubeTargets.push({ x: cx, y: ty, z: F + 0.11 });
+  }
+}
+
+/* --- 4. LED edge strips -------------------------------------------- */
+for (const sx of [-1, 1]) {
+  const strip = new THREE.Mesh(new THREE.BoxGeometry(0.022, H * 0.84, 0.022), matLed);
+  strip.position.set(sx * (W / 2 - 0.012), H * 0.5, F + 0.02);
+  machine.add(strip);
+}
+
+/* --- 5. side vent + cable ------------------------------------------ */
+for (let i = 0; i < 7; i++) {
+  machine.add(box(0.006, 0.01, 0.34, matBodyDark, W / 2 + 0.002, 0.42 + i * 0.05, -0.05));
+}
+
+const cableCurve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(0.3, 0.13, -D / 2 + 0.02),
+  new THREE.Vector3(0.4, 0.03, -D / 2 - 0.16),
+  new THREE.Vector3(0.16, 0.02, -D / 2 - 0.34),
+]);
+machine.add(new THREE.Mesh(
+  new THREE.TubeGeometry(cableCurve, 40, 0.012, 10, false),
+  new THREE.MeshStandardMaterial({ color: 0x090b0e, roughness: 0.85 })
+));
+
+/* --- 6. room ------------------------------------------------------- */
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(9, 64),
+  new THREE.MeshStandardMaterial({ color: 0x101319, roughness: 0.6, metalness: 0.3 })
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const wall = new THREE.Mesh(
+  new THREE.PlaneGeometry(14, 8),
+  new THREE.MeshStandardMaterial({ color: 0x0a0d12, roughness: 1, metalness: 0 })
+);
+wall.position.set(0, 3, -1.4);
+wall.receiveShadow = true;
+scene.add(wall);
+
+/* ------------------------------------------------------------------ *
+ * Spray particles
+ * ------------------------------------------------------------------ */
+const SPRAY_COUNT = 420;
+const sprayGeo = new THREE.BufferGeometry();
+const sprayPos = new Float32Array(SPRAY_COUNT * 3);
+const sprayVel = new Float32Array(SPRAY_COUNT * 3);
+const sprayLife = new Float32Array(SPRAY_COUNT);
+for (let i = 0; i < SPRAY_COUNT; i++) sprayPos[i * 3 + 1] = -999;
+sprayGeo.setAttribute('position', new THREE.BufferAttribute(sprayPos, 3));
+
+const sprayMat = new THREE.PointsMaterial({
+  color: 0xcfe6ff, size: 0.016, transparent: true, opacity: 0.5,
+  depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true,
+});
+const sprayPoints = new THREE.Points(sprayGeo, sprayMat);
+sprayPoints.frustumCulled = false; // particles start parked off-screen; don't let the stale bounding sphere cull them
+machine.add(sprayPoints);
+
+let sprayTimer = 0;
+
+function emitSpray(ox, oy, oz) {
+  for (let i = 0; i < SPRAY_COUNT; i++) {
+    const i3 = i * 3;
+    // stagger along the barrel so the plume starts as a stream, not a clump
+    const pre = Math.random() * 0.05;
+    sprayPos[i3] = ox + (Math.random() - 0.5) * 0.05;
+    sprayPos[i3 + 1] = oy + (Math.random() - 0.5) * 0.05;
+    sprayPos[i3 + 2] = oz + pre;
+    sprayVel[i3] = (Math.random() - 0.5) * 0.7;
+    sprayVel[i3 + 1] = (Math.random() - 0.5) * 0.5;
+    sprayVel[i3 + 2] = 0.6 + Math.random() * 1.3;
+    sprayLife[i] = 0.5 + Math.random() * 1.0;
+  }
+  sprayTimer = 1.4;
+  sprayMat.opacity = 0.5;
+}
+
+/* ------------------------------------------------------------------ *
+ * Labels
+ * ------------------------------------------------------------------ */
+const labelGroup = new THREE.Group();
+scene.add(labelGroup);
+
+function makeLabel(text, position) {
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  c.width = 512; c.height = 128;
+  ctx.fillStyle = 'rgba(10,13,18,0.9)';
+  ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 22); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,122,61,0.85)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(4, 4, 504, 120, 22); ctx.stroke();
+  ctx.fillStyle = '#e8ecf2'; ctx.font = '500 44px -apple-system, Helvetica, Arial';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 66);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sprite.scale.set(0.34, 0.085, 1);
+  sprite.position.copy(position);
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+const labelSpecs = [
+  { text: 'Rak parfum',      anchor: [ 0.42, 1.78, 0.34], off: [0.34, 0.10, 0] },
+  { text: 'Layar sentuh',    anchor: [-0.42, 1.28, 0.34], off: [-0.36, 0.02, 0] },
+  { text: 'Panel bayar',     anchor: [ 0.47, 1.12, 0.34], off: [0.30, -0.06, 0] },
+  { text: 'Tabung semprot',  anchor: [ 0.36, 0.86, 0.34], off: [0.32, -0.14, 0] },
+];
+
+const lineMat = new THREE.LineBasicMaterial({ color: 0xff7a3d, transparent: true, opacity: 0.55 });
+
+for (const spec of labelSpecs) {
+  const anchor = new THREE.Vector3(...spec.anchor);
+  const labelPos = anchor.clone().add(new THREE.Vector3(...spec.off));
+  labelGroup.add(makeLabel(spec.text, labelPos));
+
+  const line = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([anchor, labelPos]),
+    lineMat
+  );
+  line.renderOrder = 9;
+  labelGroup.add(line);
+
+  const dot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 12), new THREE.MeshBasicMaterial({ color: 0xff7a3d }));
+  dot.position.copy(anchor);
+  labelGroup.add(dot);
+}
+
+/* ------------------------------------------------------------------ *
+ * Interaction
+ * ------------------------------------------------------------------ */
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  pointer.x = (e.clientX / innerWidth) * 2 - 1;
+  pointer.y = -(e.clientY / innerHeight) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+
+  const hits = raycaster.intersectObjects(machine.children, true);
+  if (!hits.length) return;
+
+  // walk up to a tagged ancestor: bottle or tube
+  let node = hits[0].object;
+  while (node && node !== machine) {
+    if (node.userData.bottleIndex !== undefined) {
+      const i = node.userData.bottleIndex;
+      paintScreen(i);
+      screenTex.needsUpdate = true;
+      const t = tubeTargets[i % tubeTargets.length];
+      emitSpray(t.x, t.y, t.z);
+      return;
+    }
+    node = node.parent;
+  }
+
+  // otherwise: nearest tube to the hit point
+  const p = hits[0].point;
+  let best = tubeTargets[0], bestD = Infinity;
+  for (const t of tubeTargets) {
+    const d = (t.x - p.x) ** 2 + (t.y - p.y) ** 2;
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  emitSpray(best.x, best.y, best.z);
+});
+
+/* view presets */
+const views = {
+  'Depan':   { pos: [0, 1.1, 3.9],  target: [0, 1.02, 0] },
+  '3/4':     { pos: [2.3, 1.7, 3.5], target: [0, 1.0, 0] },
+  'Samping': { pos: [3.7, 1.35, 0.6], target: [0, 1.0, 0] },
+  'Detail':  { pos: [0.4, 1.3, 1.7], target: [0, 1.25, 0] },
+};
+const viewHost = document.getElementById('views');
+let activeView = '3/4';
+for (const name of Object.keys(views)) {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.textContent = name;
+  b.setAttribute('aria-pressed', String(name === activeView));
+  b.addEventListener('click', () => {
+    activeView = name;
+    const v = views[name];
+    camera.position.set(...v.pos);
+    controls.target.set(...v.target);
+    controls.update();
+    for (const el of viewHost.children) el.setAttribute('aria-pressed', String(el.textContent === name));
+  });
+  viewHost.appendChild(b);
+}
+
+document.getElementById('spray').addEventListener('click', () => {
+  emitSpray(demoTube.x, demoTube.y, demoTube.z);
+});
+
+// shareable demo link: index.html#spray (loops so a screenshot always catches it)
+const demoTube = tubeTargets[1];
+if (location.hash === '#spray') {
+  const loop = () => emitSpray(demoTube.x, demoTube.y, demoTube.z);
+  setTimeout(loop, 400);
+  setInterval(loop, 1400);
+}
+
+const ledBtn = document.getElementById('toggle-led');
+let ledOn = true;
+ledBtn.addEventListener('click', () => {
+  ledOn = !ledOn;
+  ledBtn.setAttribute('aria-pressed', String(ledOn));
+  matLed.emissiveIntensity = ledOn ? 1.6 : 0;
+  matBayLight.emissiveIntensity = ledOn ? 1.4 : 0;
+  matBayBack.emissiveIntensity = ledOn ? 1 : 0;
+  floorFill.intensity = ledOn ? 4 : 0.8;
+});
+
+const labelBtn = document.getElementById('toggle-labels');
+labelBtn.addEventListener('click', () => {
+  labelGroup.visible = !labelGroup.visible;
+  labelBtn.setAttribute('aria-pressed', String(labelGroup.visible));
+});
+
+/* ------------------------------------------------------------------ *
+ * Loop
+ * ------------------------------------------------------------------ */
+const clock = new THREE.Clock();
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  if (sprayTimer > 0) {
+    sprayTimer -= dt;
+    for (let i = 0; i < SPRAY_COUNT; i++) {
+      const i3 = i * 3;
+      sprayLife[i] -= dt;
+      if (sprayLife[i] <= 0) {
+        sprayPos[i3 + 1] = -999;
+        continue;
+      }
+      sprayPos[i3]     += sprayVel[i3] * dt;
+      sprayPos[i3 + 1] += sprayVel[i3 + 1] * dt;
+      sprayPos[i3 + 2] += sprayVel[i3 + 2] * dt;
+      sprayVel[i3 + 1] -= 0.3 * dt;
+      sprayVel[i3 + 2] *= 1 - 0.9 * dt;
+    }
+    sprayGeo.attributes.position.needsUpdate = true;
+    sprayMat.opacity = Math.max(0, sprayMat.opacity - dt * 0.45);
+  }
+
+  if (ledOn) {
+    matLed.emissiveIntensity = 1.45 + Math.sin(clock.elapsedTime * 2.2) * 0.3;
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
